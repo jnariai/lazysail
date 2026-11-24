@@ -9,7 +9,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jnariai/lazydomain/internal/envfile"
+	"github.com/jnariai/lazysail/internal/envfile"
+	"github.com/jnariai/lazysail/internal/sail"
 )
 
 const MinMajor = 11
@@ -29,6 +30,9 @@ type Project struct {
 	EnvErr   error
 	AppPort  int
 	VitePort int
+
+	Sail        bool // laravel/sail installed and a compose file present
+	ComposeFile string
 }
 
 func (p *Project) Name() string { return filepath.Base(p.Dir) }
@@ -54,6 +58,7 @@ func Inspect(dir string) (*Project, error) {
 	}
 
 	p := &Project{Dir: dir}
+	p.ComposeFile, p.Sail = sail.Detect(dir)
 	p.Version = lockedVersion(filepath.Join(dir, "composer.lock"))
 	p.Major = ParseMajor(p.Version)
 

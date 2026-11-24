@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jnariai/lazydomain/internal/state"
+	"github.com/jnariai/lazysail/internal/state"
 )
 
 func TestCheckReportsDrift(t *testing.T) {

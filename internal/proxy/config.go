@@ -11,7 +11,7 @@ type Route struct {
 	Upstream string
 }
 
-const CAName = "lazydomain Local CA"
+const CAName = "lazysail Local CA"
 
 // Caddy's defaults (12h leaves, 7d intermediate) assume a server that never
 // sleeps. Under WSL2 the VM is paused while Windows sleeps, Caddy's renewal
@@ -59,7 +59,7 @@ func BuildConfig(routes []Route) ([]byte, error) {
 
 		apps["http"] = map[string]any{
 			"servers": map[string]any{
-				"lazydomain": map[string]any{
+				"lazysail": map[string]any{
 					"listen": []string{":443"},
 					"routes": caddyRoutes,
 				},

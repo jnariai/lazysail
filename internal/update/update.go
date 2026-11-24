@@ -1,4 +1,4 @@
-// Package update replaces the running lazydomain binary with a published
+// Package update replaces the running lazysail binary with a published
 // GitHub release, verified against the release's checksums.txt. It follows
 // the same asset naming and verification as install.sh.
 package update
@@ -23,7 +23,7 @@ import (
 )
 
 // Must match the repo in install.sh and .goreleaser.yaml.
-const DefaultReleasesURL = "https://github.com/jnariai/lazydomain/releases"
+const DefaultReleasesURL = "https://github.com/jnariai/lazysail/releases"
 
 // maxDownload bounds every response body; the archive is a few MB.
 const maxDownload = 100 << 20
@@ -75,11 +75,11 @@ func (u *Updater) LatestTag(ctx context.Context) (string, error) {
 }
 
 func (u *Updater) assetName(tag string) string {
-	return fmt.Sprintf("lazydomain_%s_linux_%s.tar.gz", strings.TrimPrefix(tag, "v"), u.Arch)
+	return fmt.Sprintf("lazysail_%s_linux_%s.tar.gz", strings.TrimPrefix(tag, "v"), u.Arch)
 }
 
 // Download fetches the release archive for tag, verifies its checksum and
-// returns the lazydomain binary inside it.
+// returns the lazysail binary inside it.
 func (u *Updater) Download(ctx context.Context, tag string) ([]byte, error) {
 	asset := u.assetName(tag)
 	base := u.ReleasesURL + "/download/" + tag + "/"
@@ -147,12 +147,12 @@ func extractBinary(archive []byte) ([]byte, error) {
 	for {
 		h, err := tr.Next()
 		if errors.Is(err, io.EOF) {
-			return nil, errors.New("archive does not contain the lazydomain binary")
+			return nil, errors.New("archive does not contain the lazysail binary")
 		}
 		if err != nil {
 			return nil, fmt.Errorf("read archive: %w", err)
 		}
-		if h.Typeflag == tar.TypeReg && path.Clean(h.Name) == "lazydomain" {
+		if h.Typeflag == tar.TypeReg && path.Clean(h.Name) == "lazysail" {
 			return io.ReadAll(io.LimitReader(tr, maxDownload))
 		}
 	}
@@ -163,7 +163,7 @@ func extractBinary(archive []byte) ([]byte, error) {
 // its old inode, so replacing the binary that is executing is safe.
 func Replace(target string, bin []byte) error {
 	dir := filepath.Dir(target)
-	tmp, err := os.CreateTemp(dir, ".lazydomain-update-*")
+	tmp, err := os.CreateTemp(dir, ".lazysail-update-*")
 	if err != nil {
 		return fmt.Errorf("cannot write to %s: %w", dir, err)
 	}

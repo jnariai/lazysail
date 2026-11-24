@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/jnariai/lazydomain/internal/docker"
+	"github.com/jnariai/lazysail/internal/docker"
 )
 
 //go:embed assets/compose.yaml
@@ -16,7 +16,7 @@ var composeYAML []byte
 
 const (
 	// ContainerName must match container_name in assets/compose.yaml.
-	ContainerName = "lazydomain-caddy"
+	ContainerName = "lazysail-caddy"
 	RootCertPath  = "/data/caddy/pki/authorities/local/root.crt"
 
 	intermediateCertPath = "/data/caddy/pki/authorities/local/intermediate.crt"
@@ -29,7 +29,7 @@ func ComposeFile() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "lazydomain", "compose.yaml"), nil
+	return filepath.Join(dir, "lazysail", "compose.yaml"), nil
 }
 
 func writeCompose() (string, error) {
@@ -44,6 +44,9 @@ func writeCompose() (string, error) {
 }
 
 func Up(ctx context.Context, routes []Route) error {
+	if err := migrateLegacy(ctx); err != nil {
+		return fmt.Errorf("take over the lazydomain proxy: %w", err)
+	}
 	path, err := writeCompose()
 	if err != nil {
 		return fmt.Errorf("write compose file: %w", err)
@@ -93,7 +96,10 @@ func Purge(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return docker.Compose(ctx, path, "down", "--volumes", "--remove-orphans")
+	if err := docker.Compose(ctx, path, "down", "--volumes", "--remove-orphans"); err != nil {
+		return err
+	}
+	return purgeLegacy(ctx)
 }
 
 func Down(ctx context.Context) error {

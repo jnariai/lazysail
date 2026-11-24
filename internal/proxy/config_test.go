@@ -40,7 +40,7 @@ func TestBuildConfigRoutes(t *testing.T) {
 	}
 	apps := decode(t, b)["apps"].(map[string]any)
 
-	srv := apps["http"].(map[string]any)["servers"].(map[string]any)["lazydomain"].(map[string]any)
+	srv := apps["http"].(map[string]any)["servers"].(map[string]any)["lazysail"].(map[string]any)
 	routes := srv["routes"].([]any)
 	if len(routes) != 2 {
 		t.Fatalf("got %d routes", len(routes))

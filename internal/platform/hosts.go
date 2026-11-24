@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/jnariai/lazydomain/internal/hostsfile"
+	"github.com/jnariai/lazysail/internal/hostsfile"
 )
 
 func ApplyHosts(ctx context.Context, info Info, entries []hostsfile.Entry) (changed bool, err error) {
@@ -54,7 +54,7 @@ func writeWindowsHosts(ctx context.Context, original, next []byte) error {
 		return err
 	}
 
-	stagedName, scriptName := "lazydomain-hosts.txt", "lazydomain-hosts.ps1"
+	stagedName, scriptName := "lazysail-hosts.txt", "lazysail-hosts.ps1"
 	stagedWin, scriptWin := winTemp+stagedName, winTemp+scriptName
 
 	sum := sha256.Sum256(original)
@@ -87,14 +87,14 @@ $p.ExitCode`, psQuote(scriptWin)))
 	case "0":
 		return nil
 	case "3":
-		return fmt.Errorf("the Windows hosts file changed while lazydomain was updating it; nothing was written, run the command again")
+		return fmt.Errorf("the Windows hosts file changed while lazysail was updating it; nothing was written, run the command again")
 	default:
 		return fmt.Errorf("elevated hosts update failed (exit code %s)", out)
 	}
 }
 
 func writeLinuxHosts(ctx context.Context, next []byte) error {
-	f, err := os.CreateTemp("", "lazydomain-hosts-*")
+	f, err := os.CreateTemp("", "lazysail-hosts-*")
 	if err != nil {
 		return err
 	}

@@ -38,3 +38,7 @@ func Normalize(raw string) (string, error) {
 func Domain(label string) string { return label + "." + TLD }
 
 func ViteDomain(label string) string { return "vite." + Domain(label) }
+
+// ServiceDomain is the subdomain of a project's compose service, e.g.
+// mailpit.shop.test.
+func ServiceDomain(service, label string) string { return service + "." + Domain(label) }

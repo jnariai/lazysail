@@ -13,14 +13,14 @@ import (
 func fakeUninstall(t *testing.T, wsl bool) (*uninstaller, *[]string, *bytes.Buffer) {
 	t.Helper()
 	root := t.TempDir()
-	configDir := filepath.Join(root, "config", "lazydomain")
+	configDir := filepath.Join(root, "config", "lazysail")
 	if err := os.MkdirAll(configDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(configDir, "state.json"), []byte("{}"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	binary := filepath.Join(root, "bin", "lazydomain")
+	binary := filepath.Join(root, "bin", "lazysail")
 	if err := os.MkdirAll(filepath.Dir(binary), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestUninstallRemovesEverythingInOrder(t *testing.T) {
 	if exists(u.binary) {
 		t.Error("binary still exists")
 	}
-	if !strings.Contains(out.String(), "lazydomain is uninstalled") {
+	if !strings.Contains(out.String(), "lazysail is uninstalled") {
 		t.Errorf("missing success message:\n%s", out)
 	}
 }
@@ -108,7 +108,7 @@ func TestUninstallKeepsConfigAndBinaryWhenAStepFails(t *testing.T) {
 			if !exists(u.configDir) || !exists(u.binary) {
 				t.Error("config or binary removed although a step failed")
 			}
-			if !strings.Contains(out.String(), "✗") || !strings.Contains(out.String(), "run `lazydomain uninstall` again") {
+			if !strings.Contains(out.String(), "✗") || !strings.Contains(out.String(), "run `lazysail uninstall` again") {
 				t.Errorf("failure not reported:\n%s", out)
 			}
 		})
@@ -139,7 +139,7 @@ func TestUninstallRefusesUnexpectedConfigDir(t *testing.T) {
 		t.Fatal("run reported success")
 	}
 	if !exists(wrong) {
-		t.Error("a directory not named lazydomain was removed")
+		t.Error("a directory not named lazysail was removed")
 	}
 	if !strings.Contains(out.String(), "unexpected config dir") {
 		t.Errorf("missing guard message:\n%s", out)

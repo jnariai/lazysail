@@ -1,6 +1,6 @@
 version: 2
 
-project_name: lazydomain
+project_name: lazysail
 
 before:
   hooks:
@@ -8,9 +8,9 @@ before:
     - go test ./...
 
 builds:
-  - id: lazydomain
-    main: ./cmd/lazydomain
-    binary: lazydomain
+  - id: lazysail
+    main: ./cmd/lazysail
+    binary: lazysail
     env:
       - CGO_ENABLED=0
     goos: [linux]
@@ -43,12 +43,12 @@ release:
   # Must match the repo hardcoded in install.sh.
   github:
     owner: jnariai
-    name: lazydomain
+    name: lazysail
   footer: |
-    Already installed? Run `lazydomain update`.
+    Already installed? Run `lazysail update`.
 
     New install:
 
     ```bash
-    curl -fsSL https://raw.githubusercontent.com/jnariai/lazydomain/main/install.sh | sh
+    curl -fsSL https://raw.githubusercontent.com/jnariai/lazysail/main/install.sh | sh
     ```

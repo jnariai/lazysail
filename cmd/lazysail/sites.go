@@ -9,25 +9,36 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"github.com/jnariai/lazydomain/internal/hostsfile"
-	"github.com/jnariai/lazydomain/internal/names"
-	"github.com/jnariai/lazydomain/internal/platform"
-	"github.com/jnariai/lazydomain/internal/sites"
-	"github.com/jnariai/lazydomain/internal/state"
+	"github.com/jnariai/lazysail/internal/hostsfile"
+	"github.com/jnariai/lazysail/internal/laravel"
+	"github.com/jnariai/lazysail/internal/names"
+	"github.com/jnariai/lazysail/internal/platform"
+	"github.com/jnariai/lazysail/internal/sites"
+	"github.com/jnariai/lazysail/internal/state"
 )
 
-func splitArgs(args []string) (dryRun bool, pos []string, err error) {
+type flags struct {
+	dryRun bool // -n: show the plan, change nothing
+	yes    bool // -y: don't ask before editing project files
+	force  bool // -f: edit files even with uncommitted changes
+}
+
+func parseFlags(args []string) (f flags, pos []string, err error) {
 	for _, a := range args {
 		switch {
 		case a == "--dry-run" || a == "-n":
-			dryRun = true
+			f.dryRun = true
+		case a == "--yes" || a == "-y":
+			f.yes = true
+		case a == "--force" || a == "-f":
+			f.force = true
 		case strings.HasPrefix(a, "-"):
-			return false, nil, fmt.Errorf("unknown flag %q", a)
+			return f, nil, fmt.Errorf("unknown flag %q", a)
 		default:
 			pos = append(pos, a)
 		}
 	}
-	return dryRun, pos, nil
+	return f, pos, nil
 }
 
 func fail(format string, a ...any) int {
@@ -54,7 +65,7 @@ func applyMessage(plat platform.Info) string {
 }
 
 func runAdd(ctx context.Context, args []string) int {
-	dryRun, pos, err := splitArgs(args)
+	opts, pos, err := parseFlags(args)
 	if err != nil || len(pos) > 1 {
 		fmt.Fprint(os.Stderr, usage)
 		return 2
@@ -67,6 +78,16 @@ func runAdd(ctx context.Context, args []string) int {
 	if err != nil {
 		return fail("%v", err)
 	}
+	return addProject(ctx, dir, opts, true)
+}
+
+// addProject plans, shows and applies an add. offerRestart asks to restart
+// running containers whose ports changed.
+func addProject(ctx context.Context, dir string, opts flags, offerRestart bool) int {
+	st, err := state.Load()
+	if err != nil {
+		return fail("%v", err)
+	}
 	plan, err := sites.PlanAdd(st, dir)
 	if err != nil {
 		return fail("%v", err)
@@ -75,21 +96,74 @@ func runAdd(ctx context.Context, args []string) int {
 		fmt.Println("! " + w)
 	}
 
-	if dryRun {
+	if opts.dryRun {
 		printPlan(plan.Next)
-		printNextSteps(plan.Project, plan.Site)
+		if len(plan.Changes) > 0 {
+			fmt.Println("Project changes:")
+			fmt.Println(sites.Diffs(plan.Changes))
+		}
+		printManual(plan)
 		return 0
+	}
+
+	if len(plan.Changes) > 0 {
+		if len(plan.Dirty) > 0 && !opts.force {
+			return fail("%s has uncommitted changes in %s; commit or stash them first, or use --force",
+				plan.Project.Name(), strings.Join(plan.Dirty, ", "))
+		}
+		fmt.Printf("lazysail will edit these files in %s (.env is backed up to %s):\n\n", tildify(dir), sites.EnvBackup)
+		fmt.Println(sites.Diffs(plan.Changes))
+		if !opts.yes && !confirm("Apply these changes?") {
+			if !isTerminal(os.Stdin) {
+				return fail("not a terminal: run again with --yes to apply the changes above")
+			}
+			fmt.Println("Nothing was changed.")
+			return 1
+		}
 	}
 
 	plat := platform.Detect()
 	fmt.Println(applyMessage(plat))
-	if err := sites.Apply(ctx, plat, st, plan.Next); err != nil {
+	if err := sites.ApplyAdd(ctx, plat, st, plan, opts.force); err != nil {
 		return fail("%v", err)
 	}
-	fmt.Printf("✓ https://%s → 127.0.0.1:%d\n", plan.Site.Domain(), plan.Site.AppPort)
-	fmt.Printf("✓ https://%s → 127.0.0.1:%d (Vite)\n", plan.Site.ViteDomain(), plan.Site.VitePort)
-	printNextSteps(plan.Project, plan.Site)
+	s := plan.Site
+	fmt.Printf("✓ https://%s → 127.0.0.1:%d\n", s.Domain(), s.AppPort)
+	fmt.Printf("✓ https://%s → 127.0.0.1:%d (Vite)\n", s.ViteDomain(), s.VitePort)
+	for _, name := range s.ServiceNames() {
+		fmt.Printf("✓ https://%s → 127.0.0.1:%d\n", s.ServiceDomain(name), s.Services[name])
+	}
+	printManual(plan)
+
+	if offerRestart && plan.PortsChanged && plan.Project.Sail {
+		p := plan.Project
+		if appContainer(ctx, p) != "" {
+			if opts.yes || confirm("\nThe containers still use the old ports. Restart now (sail down && sail up -d)?") {
+				if p, err = laravel.Inspect(dir); err == nil {
+					err = restartProject(ctx, p)
+				}
+				if err != nil {
+					return fail("%v", err)
+				}
+			} else {
+				fmt.Println("Restart later with: lazysail down && lazysail up")
+			}
+		}
+	}
 	return 0
+}
+
+// printManual prints the setup steps lazysail could not do itself.
+func printManual(plan *sites.AddPlan) {
+	if !plan.Project.Sail {
+		printNextSteps(plan.Project, plan.Site)
+		return
+	}
+	if len(plan.Manual) == 0 {
+		return
+	}
+	fmt.Printf("\nlazysail could not patch these safely; change them by hand:\n\n")
+	printSteps(plan.Manual)
 }
 
 func printPlan(next *state.State) {
@@ -112,7 +186,7 @@ func printPlan(next *state.State) {
 }
 
 func runRemove(ctx context.Context, args []string) int {
-	dryRun, pos, err := splitArgs(args)
+	opts, pos, err := parseFlags(args)
 	if err != nil || len(pos) > 1 {
 		fmt.Fprint(os.Stderr, usage)
 		return 2
@@ -127,21 +201,43 @@ func runRemove(ctx context.Context, args []string) int {
 		if len(pos) == 1 {
 			what = strconv.Quote(pos[0])
 		}
-		return fail("no managed site for %s; see `lazydomain list`", what)
+		return fail("no managed site for %s; see `lazysail list`", what)
 	}
-	next := sites.PlanRemove(st, site)
+	plan, err := sites.PlanRemoveFull(st, site)
+	if err != nil {
+		return fail("%v", err)
+	}
 
-	if dryRun {
-		printPlan(next)
+	if opts.dryRun {
+		printPlan(plan.Next)
+		if len(plan.Changes) > 0 {
+			fmt.Println("Project changes:")
+			fmt.Println(sites.Diffs(plan.Changes))
+		}
 		return 0
+	}
+	if len(plan.Changes) > 0 {
+		fmt.Printf("lazysail will restore these .env values in %s:\n\n", tildify(site.Dir))
+		fmt.Println(sites.Diffs(plan.Changes))
+		if !opts.yes && !confirm("Remove the domain and restore .env?") {
+			if !isTerminal(os.Stdin) {
+				return fail("not a terminal: run again with --yes")
+			}
+			fmt.Println("Nothing was changed.")
+			return 1
+		}
 	}
 	plat := platform.Detect()
 	fmt.Println(applyMessage(plat))
-	if err := sites.Apply(ctx, plat, st, next); err != nil {
+	if err := sites.ApplyRemove(ctx, plat, st, plan); err != nil {
 		return fail("%v", err)
 	}
-	fmt.Printf("✓ removed https://%s and https://%s\n", site.Domain(), site.ViteDomain())
-	fmt.Printf("  If APP_URL in %s/.env points to https://%s, change it back.\n", tildify(site.Dir), site.Domain())
+	fmt.Printf("✓ removed %s\n", "https://"+strings.Join(site.Hosts(), ", https://"))
+	if len(site.Original) == 0 {
+		fmt.Printf("  If APP_URL in %s/.env points to https://%s, change it back.\n", tildify(site.Dir), site.Domain())
+	} else {
+		fmt.Println("  .env restored; trustProxies and the Vite server block stay (harmless without the values).")
+	}
 	return 0
 }
 
@@ -202,14 +298,14 @@ func runList(ctx context.Context, args []string) int {
 		}
 		tw.Flush()
 		if drift {
-			fmt.Println("\nRun `lazydomain add <name>` to re-apply a site that drifted.")
+			fmt.Println("\nRun `lazysail add <name>` to re-apply a site that drifted.")
 		}
 	}
 	if snap.ScanErr != nil {
 		fmt.Fprintf(os.Stderr, "\n! could not scan %s: %v\n", snap.Root, snap.ScanErr)
 	}
 	if snap.ProxyErr != nil {
-		fmt.Println("\n! Proxy unreachable. Run `lazydomain proxy up`.")
+		fmt.Println("\n! Proxy unreachable. Run `lazysail proxy up`.")
 	}
 	return 0
 }

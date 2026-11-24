@@ -3,16 +3,18 @@ package hostsfile
 import (
 	"errors"
 	"strings"
+
+	"github.com/jnariai/lazysail/internal/legacy"
 )
 
 const (
-	BeginMarker = "# BEGIN lazydomain (managed, do not edit)"
-	EndMarker   = "# END lazydomain"
+	BeginMarker = "# BEGIN lazysail (managed, do not edit)"
+	EndMarker   = "# END lazysail"
 
-	beginPrefix = "# BEGIN lazydomain"
+	beginPrefix = "# BEGIN lazysail"
 )
 
-var ErrUnterminated = errors.New("hosts file has a lazydomain BEGIN marker without END marker")
+var ErrUnterminated = errors.New("hosts file has a lazysail BEGIN marker without END marker")
 
 type Entry struct {
 	IP    string
@@ -24,9 +26,9 @@ func Managed(content string) (hosts []string, found bool, err error) {
 	for _, line := range splitLines(content) {
 		t := strings.TrimSpace(line)
 		switch {
-		case !inBlock && strings.HasPrefix(t, beginPrefix):
+		case !inBlock && isBegin(t):
 			inBlock, found = true, true
-		case inBlock && t == EndMarker:
+		case inBlock && isEnd(t):
 			inBlock = false
 		case inBlock && t != "" && !strings.HasPrefix(t, "#"):
 			if f := strings.Fields(t); len(f) > 1 {
@@ -52,12 +54,12 @@ func Replace(content string, entries []Entry) (string, error) {
 	for _, line := range splitLines(content) {
 		t := strings.TrimSpace(line)
 		switch {
-		case !inBlock && strings.HasPrefix(t, beginPrefix):
+		case !inBlock && isBegin(t):
 			inBlock = true
 			if insertAt < 0 {
 				insertAt = len(out)
 			}
-		case inBlock && t == EndMarker:
+		case inBlock && isEnd(t):
 			inBlock = false
 		case inBlock:
 		default:
@@ -111,3 +113,11 @@ func splitLines(content string) []string {
 	}
 	return lines
 }
+
+// A block written by lazydomain (the old name) counts as ours too, so the
+// next write replaces it with a lazysail block.
+func isBegin(line string) bool {
+	return strings.HasPrefix(line, beginPrefix) || strings.HasPrefix(line, legacy.HostsBeginPrefix)
+}
+
+func isEnd(line string) bool { return line == EndMarker || line == legacy.HostsEndMarker }

@@ -10,12 +10,14 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/jnariai/lazydomain/internal/hostsfile"
-	"github.com/jnariai/lazydomain/internal/names"
-	"github.com/jnariai/lazydomain/internal/proxy"
+	"github.com/jnariai/lazysail/internal/hostsfile"
+	"github.com/jnariai/lazysail/internal/names"
+	"github.com/jnariai/lazysail/internal/proxy"
 )
 
-const currentVersion = 1
+// Version 2 adds slots, managed ports, service subdomains and the dev flag.
+// Version 1 files load as is: their sites simply have no slot yet.
+const currentVersion = 2
 
 type Site struct {
 	Label    string    `json:"label"`
@@ -23,10 +25,38 @@ type Site struct {
 	AppPort  int       `json:"app_port"`
 	VitePort int       `json:"vite_port"`
 	AddedAt  time.Time `json:"added_at"`
+
+	// Sail projects only.
+	Slot      int                `json:"slot,omitempty"`
+	Ports     map[string]int     `json:"ports,omitempty"`    // managed .env variable → value
+	Original  map[string]*string `json:"original,omitempty"` // value before lazysail; nil = unset
+	Services  map[string]int     `json:"services,omitempty"` // subdomain service → port
+	DevWanted bool               `json:"dev_wanted,omitempty"`
 }
 
 func (s Site) Domain() string     { return names.Domain(s.Label) }
 func (s Site) ViteDomain() string { return names.ViteDomain(s.Label) }
+
+func (s Site) ServiceDomain(service string) string { return names.ServiceDomain(service, s.Label) }
+
+// ServiceNames returns the services with a subdomain, sorted.
+func (s Site) ServiceNames() []string {
+	out := make([]string, 0, len(s.Services))
+	for name := range s.Services {
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Hosts returns every domain of the site: app, Vite, then services.
+func (s Site) Hosts() []string {
+	hosts := []string{s.Domain(), s.ViteDomain()}
+	for _, name := range s.ServiceNames() {
+		hosts = append(hosts, s.ServiceDomain(name))
+	}
+	return hosts
+}
 
 type State struct {
 	Version     int    `json:"version"`
@@ -41,7 +71,7 @@ func DefaultPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "lazydomain", "state.json"), nil
+	return filepath.Join(dir, "lazysail", "state.json"), nil
 }
 
 func Load() (*State, error) {
@@ -65,7 +95,7 @@ func LoadFrom(path string) (*State, error) {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
 	}
 	if s.Version > currentVersion {
-		return nil, fmt.Errorf("%s was written by a newer lazydomain (version %d)", path, s.Version)
+		return nil, fmt.Errorf("%s was written by a newer lazysail (version %d)", path, s.Version)
 	}
 	s.path = path
 	return s, nil
@@ -112,7 +142,10 @@ func (s *State) Root() string {
 
 func (s *State) Clone() *State {
 	c := *s
-	c.Sites = append([]Site(nil), s.Sites...)
+	c.Sites = make([]Site, len(s.Sites))
+	for i, site := range s.Sites {
+		c.Sites[i] = site.clone()
+	}
 	return &c
 }
 
@@ -164,6 +197,9 @@ func (s *State) Routes() []proxy.Route {
 			proxy.Route{Host: site.Domain(), Upstream: upstream(site.AppPort)},
 			proxy.Route{Host: site.ViteDomain(), Upstream: upstream(site.VitePort)},
 		)
+		for _, name := range site.ServiceNames() {
+			routes = append(routes, proxy.Route{Host: site.ServiceDomain(name), Upstream: upstream(site.Services[name])})
+		}
 	}
 	return routes
 }
@@ -171,9 +207,51 @@ func (s *State) Routes() []proxy.Route {
 func (s *State) HostsEntries() []hostsfile.Entry {
 	entries := make([]hostsfile.Entry, 0, len(s.Sites))
 	for _, site := range s.Sites {
-		entries = append(entries, hostsfile.Entry{IP: "127.0.0.1", Hosts: []string{site.Domain(), site.ViteDomain()}})
+		entries = append(entries, hostsfile.Entry{IP: "127.0.0.1", Hosts: site.Hosts()})
 	}
 	return entries
 }
 
 func upstream(port int) string { return "127.0.0.1:" + strconv.Itoa(port) }
+
+// Clone returns a deep copy of the site.
+func (s Site) Clone() Site { return s.clone() }
+
+func (s Site) clone() Site {
+	c := s
+	if s.Ports != nil {
+		c.Ports = make(map[string]int, len(s.Ports))
+		for k, v := range s.Ports {
+			c.Ports[k] = v
+		}
+	}
+	if s.Services != nil {
+		c.Services = make(map[string]int, len(s.Services))
+		for k, v := range s.Services {
+			c.Services[k] = v
+		}
+	}
+	if s.Original != nil {
+		c.Original = make(map[string]*string, len(s.Original))
+		for k, v := range s.Original {
+			if v != nil {
+				val := *v
+				v = &val
+			}
+			c.Original[k] = v
+		}
+	}
+	return c
+}
+
+// SetDevWanted records whether npm run dev should come back after
+// lazysail restarts the project's containers.
+func (s *State) SetDevWanted(dir string, wanted bool) bool {
+	for i := range s.Sites {
+		if s.Sites[i].Dir == dir {
+			s.Sites[i].DevWanted = wanted
+			return true
+		}
+	}
+	return false
+}

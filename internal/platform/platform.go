@@ -63,4 +63,4 @@ func HostsPath(ctx context.Context, info Info) string {
 	return "/mnt/c/Windows/System32/drivers/etc/hosts"
 }
 
-const LocalCAPath = "/usr/local/share/ca-certificates/lazydomain-root.crt"
+const LocalCAPath = "/usr/local/share/ca-certificates/lazysail-root.crt"

@@ -11,10 +11,11 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/jnariai/lazydomain/internal/docker"
-	"github.com/jnariai/lazydomain/internal/platform"
-	"github.com/jnariai/lazydomain/internal/proxy"
-	"github.com/jnariai/lazydomain/internal/state"
+	"github.com/jnariai/lazysail/internal/docker"
+	"github.com/jnariai/lazysail/internal/legacy"
+	"github.com/jnariai/lazysail/internal/platform"
+	"github.com/jnariai/lazysail/internal/proxy"
+	"github.com/jnariai/lazysail/internal/state"
 )
 
 type uninstaller struct {
@@ -43,7 +44,15 @@ func newUninstaller(ctx context.Context, plat platform.Info) *uninstaller {
 		out: os.Stdout,
 	}
 	if plat.Kind == platform.WSL {
-		u.untrustWindows = func() (int, error) { return platform.UntrustWindows(ctx, proxy.CAName) }
+		u.untrustWindows = func() (int, error) {
+			// A CA copied over from lazydomain keeps its old name.
+			n, err := platform.UntrustWindows(ctx, proxy.CAName)
+			if err != nil {
+				return n, err
+			}
+			m, err := platform.UntrustWindows(ctx, legacy.CAName)
+			return n + m, err
+		}
 	}
 	if p, err := state.DefaultPath(); err == nil {
 		u.configDir = filepath.Dir(p)
@@ -97,7 +106,7 @@ func (u *uninstaller) run() bool {
 		if !removed {
 			return "none found", nil
 		}
-		return "removed " + platform.LocalCAPath, nil
+		return "removed", nil
 	})
 	step("proxy container", func() (string, error) {
 		if err := u.purgeProxy(); err != nil {
@@ -107,12 +116,12 @@ func (u *uninstaller) run() bool {
 	})
 
 	if failed {
-		fmt.Fprintln(u.out, "\nSome steps failed, so the config and the binary were kept. Fix the errors above and run `lazydomain uninstall` again.")
+		fmt.Fprintln(u.out, "\nSome steps failed, so the config and the binary were kept. Fix the errors above and run `lazysail uninstall` again.")
 		return false
 	}
 
 	step("config", func() (string, error) {
-		if u.configDir == "" || filepath.Base(u.configDir) != "lazydomain" {
+		if u.configDir == "" || filepath.Base(u.configDir) != "lazysail" {
 			return "", fmt.Errorf("unexpected config dir %q, not removing it", u.configDir)
 		}
 		if err := os.RemoveAll(u.configDir); err != nil {
@@ -137,7 +146,7 @@ func (u *uninstaller) run() bool {
 	if failed {
 		return false
 	}
-	fmt.Fprintln(u.out, "\nlazydomain is uninstalled.")
+	fmt.Fprintln(u.out, "\nlazysail is uninstalled.")
 	return true
 }
 
@@ -170,12 +179,12 @@ func runUninstall(ctx context.Context, args []string) int {
 	plat := platform.Detect()
 	u := newUninstaller(ctx, plat)
 
-	fmt.Println("This removes lazydomain from this machine:")
+	fmt.Println("This removes lazysail from this machine:")
 	if plat.Kind == platform.WSL {
-		fmt.Println("  • every *.test entry lazydomain added to the Windows hosts file (UAC prompt)")
+		fmt.Println("  • every *.test entry lazysail added to the Windows hosts file (UAC prompt)")
 		fmt.Println("  • its root certificate from Windows (confirmation dialog) and from WSL (sudo)")
 	} else {
-		fmt.Println("  • every *.test entry lazydomain added to /etc/hosts (sudo)")
+		fmt.Println("  • every *.test entry lazysail added to /etc/hosts (sudo)")
 		fmt.Println("  • its root certificate from the system trust store (sudo)")
 	}
 	fmt.Println("  • the proxy container and its volumes (" + proxy.ContainerName + ")")
@@ -215,7 +224,7 @@ func executablePath() (string, error) {
 		return "", err
 	}
 	if strings.Contains(p, string(filepath.Separator)+"go-build") {
-		return "", fmt.Errorf("running from a temporary go build (%s); install lazydomain first", p)
+		return "", fmt.Errorf("running from a temporary go build (%s); install lazysail first", p)
 	}
 	return p, nil
 }

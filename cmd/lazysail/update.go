@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
-	"github.com/jnariai/lazydomain/internal/docker"
-	"github.com/jnariai/lazydomain/internal/proxy"
-	"github.com/jnariai/lazydomain/internal/update"
+	"github.com/jnariai/lazysail/internal/docker"
+	"github.com/jnariai/lazysail/internal/legacy"
+	"github.com/jnariai/lazysail/internal/proxy"
+	"github.com/jnariai/lazysail/internal/update"
 )
 
 // runUpdate replaces this binary with a release (latest by default) and then
@@ -40,19 +42,25 @@ func runUpdate(ctx context.Context, args []string) int {
 
 	current := update.NormalizeTag(version)
 	if current == tag {
-		fmt.Printf("lazydomain %s is already installed.\n", tag)
+		fmt.Printf("lazysail %s is already installed.\n", tag)
 		return 0
 	}
 
-	fmt.Printf("Updating lazydomain %s → %s…\n", version, tag)
+	fmt.Printf("Updating lazysail %s → %s…\n", version, tag)
 	bin, err := u.Download(ctx, tag)
 	if err != nil {
 		return fail(err)
 	}
 	if err := update.Replace(target, bin); err != nil {
-		return fail(fmt.Errorf("%w\nre-run the installer with LAZYDOMAIN_INSTALL_DIR set to a directory you can write, or use sudo", err))
+		return fail(fmt.Errorf("%w\nre-run the installer with LAZYSAIL_INSTALL_DIR set to a directory you can write, or use sudo", err))
 	}
 	fmt.Printf("✓ Installed %s to %s\n", tag, target)
+	// lazysail used to be called lazydomain: drop an old binary next to it.
+	if old := filepath.Join(filepath.Dir(target), legacy.Name); old != target {
+		if err := os.Remove(old); err == nil {
+			fmt.Printf("✓ Removed the old %s binary\n", old)
+		}
+	}
 
 	// Only refresh a proxy that is already running; never start one the user
 	// stopped or has not set up yet.
@@ -64,7 +72,7 @@ func runUpdate(ctx context.Context, args []string) int {
 	cmd := exec.CommandContext(ctx, target, "proxy", "up")
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
-		return fail(fmt.Errorf("lazydomain was updated, but `lazydomain proxy up` failed: %w", err))
+		return fail(fmt.Errorf("lazysail was updated, but `lazysail proxy up` failed: %w", err))
 	}
 	return 0
 }
