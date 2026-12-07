@@ -8,11 +8,11 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/jnariai/lazydomain/internal/hostsfile"
-	"github.com/jnariai/lazydomain/internal/laravel"
-	"github.com/jnariai/lazydomain/internal/platform"
-	"github.com/jnariai/lazydomain/internal/proxy"
-	"github.com/jnariai/lazydomain/internal/state"
+	"github.com/jnariai/lazysail/internal/hostsfile"
+	"github.com/jnariai/lazysail/internal/laravel"
+	"github.com/jnariai/lazysail/internal/platform"
+	"github.com/jnariai/lazysail/internal/proxy"
+	"github.com/jnariai/lazysail/internal/state"
 )
 
 // Proxy first: if the hosts update fails (e.g. UAC declined) the proxy is
@@ -96,7 +96,7 @@ func Check(site state.Site, o Observed) SiteStatus {
 	case o.ProxyErr != nil:
 		st.Problems = append(st.Problems, "proxy unreachable")
 	default:
-		st.InProxy = o.ProxyHosts[site.Domain()] && o.ProxyHosts[site.ViteDomain()]
+		st.InProxy = all(o.ProxyHosts, site.Hosts())
 		if !st.InProxy {
 			st.Problems = append(st.Problems, "proxy route missing")
 		}
@@ -106,7 +106,7 @@ func Check(site state.Site, o Observed) SiteStatus {
 	case o.HostsErr != nil:
 		st.Problems = append(st.Problems, "hosts file unreadable")
 	default:
-		st.InHosts = o.HostsFile[site.Domain()] && o.HostsFile[site.ViteDomain()]
+		st.InHosts = all(o.HostsFile, site.Hosts())
 		if !st.InHosts {
 			st.Problems = append(st.Problems, "hosts entry missing")
 		}
@@ -122,5 +122,14 @@ func portOpen(port int) bool {
 		return false
 	}
 	conn.Close()
+	return true
+}
+
+func all(set map[string]bool, hosts []string) bool {
+	for _, h := range hosts {
+		if !set[h] {
+			return false
+		}
+	}
 	return true
 }

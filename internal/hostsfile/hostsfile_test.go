@@ -79,3 +79,18 @@ func TestManaged(t *testing.T) {
 		t.Error("found block in file without one")
 	}
 }
+
+func TestReplaceTakesOverLegacyBlock(t *testing.T) {
+	in := "127.0.0.1 localhost\n# BEGIN lazydomain (managed, do not edit)\n127.0.0.1 old.test\n# END lazydomain\n"
+	hosts, found, err := Managed(in)
+	if err != nil || !found || len(hosts) != 1 || hosts[0] != "old.test" {
+		t.Fatalf("Managed = %v %v %v", hosts, found, err)
+	}
+	got, err := Replace(in, []Entry{{IP: "127.0.0.1", Hosts: []string{"new.test"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "127.0.0.1 localhost\n" + BeginMarker + "\n127.0.0.1 new.test\n" + EndMarker + "\n"; got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}

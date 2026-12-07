@@ -11,7 +11,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/jnariai/lazydomain/internal/docker"
+	"github.com/jnariai/lazysail/internal/docker"
 )
 
 type RootCA struct {

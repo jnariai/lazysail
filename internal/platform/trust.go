@@ -9,10 +9,35 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/jnariai/lazysail/internal/legacy"
 )
 
+// localCAPaths are where the CA may be installed in WSL: the current name
+// first, then the one lazydomain used (same CA after the proxy migration).
+var localCAPaths = []string{LocalCAPath, legacy.LocalCAPath}
+
+// InstalledLocalCA returns the first installed CA path, or "".
+func InstalledLocalCA() string {
+	for _, p := range localCAPaths {
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	return ""
+}
+
 func LocalTrusted(pem []byte) (bool, error) {
-	installed, err := os.ReadFile(LocalCAPath)
+	for _, p := range localCAPaths {
+		if ok, err := localTrustedAt(p, pem); ok || err != nil {
+			return ok, err
+		}
+	}
+	return false, nil
+}
+
+func localTrustedAt(path string, pem []byte) (bool, error) {
+	installed, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
 	}
@@ -26,7 +51,7 @@ func TrustLocal(ctx context.Context, pem []byte) error {
 	if _, err := exec.LookPath("update-ca-certificates"); err != nil {
 		return errors.New("update-ca-certificates not found (only Debian/Ubuntu are supported for now)")
 	}
-	f, err := os.CreateTemp("", "lazydomain-root-*.crt")
+	f, err := os.CreateTemp("", "lazysail-root-*.crt")
 	if err != nil {
 		return err
 	}
@@ -58,7 +83,7 @@ func TrustWindows(ctx context.Context, pem []byte) error {
 		return err
 	}
 
-	const name = "lazydomain-root.crt"
+	const name = "lazysail-root.crt"
 	local := filepath.Join(linuxTemp, name)
 	if err := os.WriteFile(local, pem, 0o644); err != nil {
 		return fmt.Errorf("write %s: %w", local, err)
@@ -73,11 +98,11 @@ if ($LASTEXITCODE -ne 0) { throw "certutil exited with code $LASTEXITCODE (was t
 }
 
 func UntrustLocal(ctx context.Context) (removed bool, err error) {
-	if _, err := os.Stat(LocalCAPath); errors.Is(err, os.ErrNotExist) {
+	if InstalledLocalCA() == "" {
 		return false, nil
 	}
 	for _, args := range [][]string{
-		{"rm", "-f", LocalCAPath},
+		{"rm", "-f", LocalCAPath, legacy.LocalCAPath},
 		{"update-ca-certificates", "--fresh"},
 	} {
 		cmd := exec.CommandContext(ctx, "sudo", args...)

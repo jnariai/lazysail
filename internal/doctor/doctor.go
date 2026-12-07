@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jnariai/lazydomain/internal/docker"
-	"github.com/jnariai/lazydomain/internal/hostsfile"
-	"github.com/jnariai/lazydomain/internal/platform"
-	"github.com/jnariai/lazydomain/internal/proxy"
+	"github.com/jnariai/lazysail/internal/docker"
+	"github.com/jnariai/lazysail/internal/hostsfile"
+	"github.com/jnariai/lazysail/internal/platform"
+	"github.com/jnariai/lazysail/internal/proxy"
 )
 
 type Status int
@@ -159,9 +159,9 @@ func checkCaddyContainer(ctx context.Context, e *env) Result {
 	case err != nil:
 		r.Status, r.Detail = Fail, err.Error()
 	case !exists:
-		r.Status, r.Detail, r.Hint = Warn, proxy.ContainerName+" not created", "Run `lazydomain proxy up`."
+		r.Status, r.Detail, r.Hint = Warn, proxy.ContainerName+" not created", "Run `lazysail proxy up`."
 	case !running:
-		r.Status, r.Detail, r.Hint = Fail, proxy.ContainerName+" exists but is stopped", "Run `lazydomain proxy up`, or check `docker logs "+proxy.ContainerName+"`."
+		r.Status, r.Detail, r.Hint = Fail, proxy.ContainerName+" exists but is stopped", "Run `lazysail proxy up`, or check `docker logs "+proxy.ContainerName+"`."
 	default:
 		e.caddyRunning = true
 		r.Status, r.Detail = OK, proxy.ContainerName+" running"
@@ -253,7 +253,7 @@ func checkRootCA(ctx context.Context, e *env) Result {
 	}
 	ca, err := proxy.LoadRootCA(ctx)
 	if err != nil {
-		r.Status, r.Detail, r.Hint = Warn, "not generated yet", "Run `lazydomain proxy up` to seed the proxy config."
+		r.Status, r.Detail, r.Hint = Warn, "not generated yet", "Run `lazysail proxy up` to seed the proxy config."
 		return r
 	}
 	e.rootPEM, e.thumbprint = ca.PEM, ca.Thumbprint
@@ -262,7 +262,7 @@ func checkRootCA(ctx context.Context, e *env) Result {
 	return r
 }
 
-const trustHint = "Run `lazydomain trust`."
+const trustHint = "Run `lazysail trust`."
 
 func checkLocalTrust(_ context.Context, e *env) Result {
 	r := Result{Name: "CA trusted (WSL)"}
@@ -270,14 +270,14 @@ func checkLocalTrust(_ context.Context, e *env) Result {
 		r.Status, r.Detail = Skip, "no root CA yet"
 		return r
 	}
-	_, statErr := os.Stat(platform.LocalCAPath)
+	installed := platform.InstalledLocalCA()
 	ok, err := platform.LocalTrusted(e.rootPEM)
 	switch {
 	case err != nil:
 		r.Status, r.Detail = Fail, err.Error()
 	case ok:
-		r.Status, r.Detail = OK, platform.LocalCAPath
-	case statErr == nil:
+		r.Status, r.Detail = OK, installed
+	case installed != "":
 		r.Status, r.Detail, r.Hint = Fail, "installed CA differs from the proxy's (volume recreated?)", trustHint
 	default:
 		r.Status, r.Detail, r.Hint = Warn, "not installed (curl/PHP in WSL will reject *.test)", trustHint
@@ -314,7 +314,7 @@ func checkHosts(ctx context.Context, e *env) Result {
 	hosts, found, err := hostsfile.Managed(string(content))
 	switch {
 	case err != nil:
-		r.Status, r.Detail, r.Hint = Fail, err.Error(), "Fix the lazydomain block by hand in "+path+"."
+		r.Status, r.Detail, r.Hint = Fail, err.Error(), "Fix the lazysail block by hand in "+path+"."
 	case !found:
 		r.Status, r.Detail = OK, "no managed block yet (no domains added)"
 	default:

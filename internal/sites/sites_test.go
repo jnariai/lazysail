@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jnariai/lazydomain/internal/laravel"
-	"github.com/jnariai/lazydomain/internal/state"
+	"github.com/jnariai/lazysail/internal/laravel"
+	"github.com/jnariai/lazysail/internal/state"
 )
 
 func write(t *testing.T, path, content string) {

@@ -1,14 +1,14 @@
-# Managed by lazydomain. Rewritten on every `lazydomain proxy up`; local edits are lost.
+# Managed by lazysail. Rewritten on every `lazysail proxy up`; local edits are lost.
 #
 # network_mode: host lets Caddy reach 127.0.0.1:<APP_PORT> and lets Windows
 # reach Caddy on 127.0.0.1:443 through WSL localhost forwarding.
 # --resume restores the last config pushed through the admin API after a restart.
-name: lazydomain
+name: lazysail
 
 services:
   caddy:
     image: caddy:2.10-alpine
-    container_name: lazydomain-caddy
+    container_name: lazysail-caddy
     restart: unless-stopped
     network_mode: host
     command: ["caddy", "run", "--resume"]

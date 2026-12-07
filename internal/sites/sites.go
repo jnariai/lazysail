@@ -6,14 +6,16 @@ import (
 	"net"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
-	"github.com/jnariai/lazydomain/internal/laravel"
-	"github.com/jnariai/lazydomain/internal/names"
-	"github.com/jnariai/lazydomain/internal/platform"
-	"github.com/jnariai/lazydomain/internal/proxy"
-	"github.com/jnariai/lazydomain/internal/reconcile"
-	"github.com/jnariai/lazydomain/internal/state"
+	"github.com/jnariai/lazysail/internal/laravel"
+	"github.com/jnariai/lazysail/internal/names"
+	"github.com/jnariai/lazysail/internal/platform"
+	"github.com/jnariai/lazysail/internal/proxy"
+	"github.com/jnariai/lazysail/internal/reconcile"
+	"github.com/jnariai/lazysail/internal/sail"
+	"github.com/jnariai/lazysail/internal/state"
 )
 
 type AddPlan struct {
@@ -21,6 +23,13 @@ type AddPlan struct {
 	Site     state.Site
 	Warnings []string
 	Next     *state.State
+
+	// Sail projects only: the project edits that come with the domain.
+	Allocation   *sail.Allocation
+	Changes      []FileChange
+	Manual       []Step   // what could not be patched, still to do by hand
+	Dirty        []string // files to edit that have uncommitted git changes
+	PortsChanged bool     // running containers need a restart to pick them up
 }
 
 func PlanAdd(st *state.State, dir string) (*AddPlan, error) {
@@ -33,7 +42,7 @@ func PlanAdd(st *state.State, dir string) (*AddPlan, error) {
 		if v == "" {
 			v = "unknown (run composer install)"
 		}
-		return nil, fmt.Errorf("%s uses Laravel %s; lazydomain needs Laravel %d+", p.Name(), v, laravel.MinMajor)
+		return nil, fmt.Errorf("%s uses Laravel %s; lazysail needs Laravel %d+", p.Name(), v, laravel.MinMajor)
 	}
 	if p.EnvErr != nil {
 		return nil, fmt.Errorf("read %s/.env: %w", dir, p.EnvErr)
@@ -47,14 +56,28 @@ func PlanAdd(st *state.State, dir string) (*AddPlan, error) {
 	if other, ok := st.ByLabel(label); ok && other.Dir != dir {
 		return nil, fmt.Errorf("%s is already used by %s", site.Domain(), other.Dir)
 	}
-	warnings, err := checkPorts(st, site)
-	if err != nil {
-		return nil, err
+	if prev, ok := st.ByDir(dir); ok {
+		site.Slot, site.DevWanted = prev.Slot, prev.DevWanted
+		site.Original = prev.Clone().Original
+	}
+
+	plan := &AddPlan{Project: p, Site: site}
+	if p.Sail {
+		if err := planSail(st, p, plan); err != nil {
+			return nil, err
+		}
+	} else {
+		warnings, err := checkPorts(st, site)
+		if err != nil {
+			return nil, err
+		}
+		plan.Warnings = warnings
 	}
 
 	next := st.Clone()
-	next.Upsert(site)
-	return &AddPlan{Project: p, Site: site, Warnings: warnings, Next: next}, nil
+	next.Upsert(plan.Site)
+	plan.Next = next
+	return plan, nil
 }
 
 func PlanRemove(st *state.State, site state.Site) *state.State {
@@ -65,7 +88,7 @@ func PlanRemove(st *state.State, site state.Site) *state.State {
 
 func Apply(ctx context.Context, plat platform.Info, prev, next *state.State) error {
 	if _, err := proxy.NewClient().Config(ctx); err != nil {
-		return fmt.Errorf("proxy is not reachable (%v); run `lazydomain proxy up`", err)
+		return fmt.Errorf("proxy is not reachable (%v); run `lazysail proxy up`", err)
 	}
 	if _, err := reconcile.Apply(ctx, plat, prev, next); err != nil {
 		return err
@@ -124,4 +147,52 @@ func Listening(port int) bool {
 	}
 	conn.Close()
 	return true
+}
+
+// ApplyAdd writes the project edits and then applies the domain. Files
+// with uncommitted changes stop it unless force is set.
+func ApplyAdd(ctx context.Context, plat platform.Info, st *state.State, plan *AddPlan, force bool) error {
+	if len(plan.Dirty) > 0 && !force {
+		return fmt.Errorf("%s has uncommitted changes in %s; commit or stash them first, or use --force",
+			plan.Project.Name(), strings.Join(plan.Dirty, ", "))
+	}
+	if _, err := proxy.NewClient().Config(ctx); err != nil {
+		return fmt.Errorf("proxy is not reachable (%v); run `lazysail proxy up`", err)
+	}
+	if err := WriteChanges(plan.Changes); err != nil {
+		return err
+	}
+	if err := Apply(ctx, plat, st, plan.Next); err != nil {
+		if len(plan.Changes) > 0 {
+			return fmt.Errorf("project files were updated, but: %w (run add again)", err)
+		}
+		return err
+	}
+	return nil
+}
+
+// RemovePlan is the state without the site plus the .env restore.
+type RemovePlan struct {
+	Site    state.Site
+	Next    *state.State
+	Changes []FileChange
+}
+
+func PlanRemoveFull(st *state.State, site state.Site) (*RemovePlan, error) {
+	changes, err := RestoreChanges(site)
+	if err != nil {
+		return nil, err
+	}
+	return &RemovePlan{Site: site, Next: PlanRemove(st, site), Changes: changes}, nil
+}
+
+// ApplyRemove removes the domain first, then restores .env.
+func ApplyRemove(ctx context.Context, plat platform.Info, st *state.State, plan *RemovePlan) error {
+	if err := Apply(ctx, plat, st, plan.Next); err != nil {
+		return err
+	}
+	if err := WriteChanges(plan.Changes); err != nil {
+		return fmt.Errorf("domain removed, but restoring .env failed: %w", err)
+	}
+	return nil
 }

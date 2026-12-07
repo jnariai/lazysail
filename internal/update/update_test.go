@@ -37,7 +37,7 @@ func tarGz(t *testing.T, files map[string]string) []byte {
 // fakeReleases serves /latest, the archive and checksums.txt for v1.2.3.
 func fakeReleases(t *testing.T, archive []byte, checksum string) *Updater {
 	t.Helper()
-	asset := "lazydomain_1.2.3_linux_amd64.tar.gz"
+	asset := "lazysail_1.2.3_linux_amd64.tar.gz"
 	if checksum == "" {
 		sum := sha256.Sum256(archive)
 		checksum = hex.EncodeToString(sum[:])
@@ -50,7 +50,7 @@ func fakeReleases(t *testing.T, archive []byte, checksum string) *Updater {
 		w.Write(archive)
 	})
 	mux.HandleFunc("/releases/download/v1.2.3/checksums.txt", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, "deadbeef  lazydomain_1.2.3_linux_arm64.tar.gz\n%s  %s\n", checksum, asset)
+		fmt.Fprintf(w, "deadbeef  lazysail_1.2.3_linux_arm64.tar.gz\n%s  %s\n", checksum, asset)
 	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -58,7 +58,7 @@ func fakeReleases(t *testing.T, archive []byte, checksum string) *Updater {
 }
 
 func TestLatestTagAndDownload(t *testing.T) {
-	u := fakeReleases(t, tarGz(t, map[string]string{"README.md": "hi", "lazydomain": "NEWBIN"}), "")
+	u := fakeReleases(t, tarGz(t, map[string]string{"README.md": "hi", "lazysail": "NEWBIN"}), "")
 	ctx := context.Background()
 
 	tag, err := u.LatestTag(ctx)
@@ -75,7 +75,7 @@ func TestLatestTagAndDownload(t *testing.T) {
 }
 
 func TestDownloadRejectsChecksumMismatch(t *testing.T) {
-	u := fakeReleases(t, tarGz(t, map[string]string{"lazydomain": "X"}), strings.Repeat("0", 64))
+	u := fakeReleases(t, tarGz(t, map[string]string{"lazysail": "X"}), strings.Repeat("0", 64))
 	_, err := u.Download(context.Background(), "v1.2.3")
 	if err == nil || !strings.Contains(err.Error(), "checksum mismatch") {
 		t.Fatalf("err = %v", err)
@@ -90,7 +90,7 @@ func TestDownloadMissingBinary(t *testing.T) {
 }
 
 func TestReplace(t *testing.T) {
-	target := filepath.Join(t.TempDir(), "lazydomain")
+	target := filepath.Join(t.TempDir(), "lazysail")
 	if err := os.WriteFile(target, []byte("OLD"), 0o755); err != nil {
 		t.Fatal(err)
 	}

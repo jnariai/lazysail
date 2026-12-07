@@ -5,15 +5,15 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/jnariai/lazydomain/internal/platform"
-	"github.com/jnariai/lazydomain/internal/proxy"
+	"github.com/jnariai/lazysail/internal/platform"
+	"github.com/jnariai/lazysail/internal/proxy"
 )
 
 func runTrust(ctx context.Context) int {
 	ca, err := proxy.LoadRootCA(ctx)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
-		fmt.Fprintln(os.Stderr, "Is the proxy running? Try `lazydomain proxy up`.")
+		fmt.Fprintln(os.Stderr, "Is the proxy running? Try `lazysail proxy up`.")
 		return 1
 	}
 	fmt.Printf("Root CA: %s\n  thumbprint %s\n\n", ca.Cert.Subject.CommonName, ca.Thumbprint)

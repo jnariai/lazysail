@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/jnariai/lazydomain/internal/laravel"
-	"github.com/jnariai/lazydomain/internal/state"
+	"github.com/jnariai/lazysail/internal/laravel"
+	"github.com/jnariai/lazysail/internal/state"
 )
 
 type Step struct {

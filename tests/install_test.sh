@@ -14,7 +14,7 @@ trap cleanup EXIT
 passed=0
 failed=0
 www="$work/www"
-releases="$www/jnariai/lazydomain/releases"
+releases="$www/jnariai/lazysail/releases"
 mkdir -p "$releases" "$work/shim" "$work/home"
 
 
@@ -26,15 +26,15 @@ make_release() {
   mkdir -p "$dir"
   for arch in "$@"; do
     stage=$(mktemp -d -p "$work")
-    cat >"$stage/lazydomain" <<EOF
+    cat >"$stage/lazysail" <<EOF
 #!/bin/sh
 case "\$1" in
   version) echo "$version ($arch)" ;;
   uninstall) shift; echo "uninstall \$*" >>"\${LD_STUB_LOG:-/dev/null}" ;;
 esac
 EOF
-    chmod +x "$stage/lazydomain"
-    tar -czf "$dir/lazydomain_${version}_linux_${arch}.tar.gz" -C "$stage" lazydomain
+    chmod +x "$stage/lazysail"
+    tar -czf "$dir/lazysail_${version}_linux_${arch}.tar.gz" -C "$stage" lazysail
   done
   (cd "$dir" && sha256sum -- *.tar.gz >checksums.txt)
 }
@@ -52,7 +52,7 @@ chmod +x "$work/shim/uname"
 cat >"$work/server.py" <<'EOF'
 import functools, http.server, sys
 www, latest_file, port_file = sys.argv[1:4]
-base = "/jnariai/lazydomain/releases"
+base = "/jnariai/lazysail/releases"
 
 class Handler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *args):
@@ -107,7 +107,7 @@ run_install() {
   local dest=$1
   shift
   env HOME="$work/home" PATH="${TEST_PATH:-$base_path}" \
-    LAZYDOMAIN_GITHUB_URL="$github" LAZYDOMAIN_INSTALL_DIR="$dest" \
+    LAZYSAIL_GITHUB_URL="$github" LAZYSAIL_INSTALL_DIR="$dest" \
     "$SH" "$repo/install.sh" "$@" >"$out" 2>&1 </dev/null
   rc=$?
   return "$rc"
@@ -131,8 +131,8 @@ check() {
 ok() { [ "$rc" -eq 0 ]; }
 nok() { [ "$rc" -ne 0 ]; }
 says() { grep -qF -- "$1" "$out"; }
-installed_version() { [ "$("$1/lazydomain" version)" = "$2" ]; }
-not_installed() { [ ! -e "$1/lazydomain" ]; }
+installed_version() { [ "$("$1/lazysail" version)" = "$2" ]; }
+not_installed() { [ ! -e "$1/lazysail" ]; }
 
 
 echo "install.sh under $SH"
@@ -142,8 +142,8 @@ t_latest() {
   local d
   d=$(newdest)
   run_install "$d"
-  ok && installed_version "$d" "1.2.0 (amd64)" && [ -x "$d/lazydomain" ] &&
-    says "Installed 1.2.0 (amd64)" && says "lazydomain proxy up"
+  ok && installed_version "$d" "1.2.0 (amd64)" && [ -x "$d/lazysail" ] &&
+    says "Installed 1.2.0 (amd64)" && says "lazysail proxy up"
 }
 check "installs the latest release" t_latest
 
@@ -166,15 +166,15 @@ check "no PATH warning when the install dir is on PATH" t_no_path_warning
 t_pinned() {
   local d
   d=$(newdest)
-  LAZYDOMAIN_VERSION=1.1.0 run_install "$d"
+  LAZYSAIL_VERSION=1.1.0 run_install "$d"
   ok && installed_version "$d" "1.1.0 (amd64)"
 }
-check "LAZYDOMAIN_VERSION pins a release (with or without v)" t_pinned
+check "LAZYSAIL_VERSION pins a release (with or without v)" t_pinned
 
 t_upgrade() {
   local d
   d=$(newdest)
-  LAZYDOMAIN_VERSION=v1.1.0 run_install "$d" && installed_version "$d" "1.1.0 (amd64)" || return 1
+  LAZYSAIL_VERSION=v1.1.0 run_install "$d" && installed_version "$d" "1.1.0 (amd64)" || return 1
   echo v1.2.0 >"$work/latest"
   run_install "$d"
   ok && installed_version "$d" "1.2.0 (amd64)"
@@ -218,7 +218,7 @@ t_checksum_mismatch() {
   sed -i -E 's/^[0-9a-f]{8}/00000000/' "$releases/download/v9.0.0/checksums.txt"
   local d
   d=$(newdest)
-  LAZYDOMAIN_VERSION=v9.0.0 run_install "$d"
+  LAZYSAIL_VERSION=v9.0.0 run_install "$d"
   nok && says "checksum mismatch" && not_installed "$d"
 }
 check "refuses an archive whose checksum does not match" t_checksum_mismatch
@@ -228,7 +228,7 @@ t_checksum_missing() {
   : >"$releases/download/v9.1.0/checksums.txt"
   local d
   d=$(newdest)
-  LAZYDOMAIN_VERSION=v9.1.0 run_install "$d"
+  LAZYSAIL_VERSION=v9.1.0 run_install "$d"
   nok && says "is not listed in checksums.txt" && not_installed "$d"
 }
 check "refuses an archive missing from checksums.txt" t_checksum_missing
@@ -236,8 +236,8 @@ check "refuses an archive missing from checksums.txt" t_checksum_missing
 t_upgrade_failure_keeps_old() {
   local d
   d=$(newdest)
-  LAZYDOMAIN_VERSION=v1.1.0 run_install "$d" || return 1
-  LAZYDOMAIN_VERSION=v9.0.0 run_install "$d"
+  LAZYSAIL_VERSION=v1.1.0 run_install "$d" || return 1
+  LAZYSAIL_VERSION=v9.0.0 run_install "$d"
   nok && installed_version "$d" "1.1.0 (amd64)"
 }
 check "a failed upgrade leaves the installed version alone" t_upgrade_failure_keeps_old
@@ -245,7 +245,7 @@ check "a failed upgrade leaves the installed version alone" t_upgrade_failure_ke
 t_unknown_release() {
   local d
   d=$(newdest)
-  LAZYDOMAIN_VERSION=v404.0.0 run_install "$d"
+  LAZYSAIL_VERSION=v404.0.0 run_install "$d"
   nok && says "does release v404.0.0 exist?" && not_installed "$d"
 }
 check "explains a release that does not exist" t_unknown_release
@@ -277,7 +277,7 @@ t_uninstall_delegates() {
   LD_STUB_LOG="$log" run_install "$d" --uninstall --yes
   ok && [ "$(cat "$log")" = "uninstall --yes" ]
 }
-check "--uninstall runs 'lazydomain uninstall' with the extra arguments" t_uninstall_delegates
+check "--uninstall runs 'lazysail uninstall' with the extra arguments" t_uninstall_delegates
 
 t_uninstall_from_path() {
   local d other log
@@ -289,15 +289,15 @@ t_uninstall_from_path() {
   LD_STUB_LOG="$log" TEST_PATH="$other:$base_path" run_install "$d" --uninstall
   ok && [ "$(cat "$log")" = "uninstall " ]
 }
-check "--uninstall falls back to lazydomain on PATH" t_uninstall_from_path
+check "--uninstall falls back to lazysail on PATH" t_uninstall_from_path
 
 t_uninstall_missing() {
   local d
   d=$(newdest)
   run_install "$d" --uninstall
-  nok && says "lazydomain is not installed"
+  nok && says "lazysail is not installed"
 }
-check "--uninstall explains when lazydomain is not installed" t_uninstall_missing
+check "--uninstall explains when lazysail is not installed" t_uninstall_missing
 
 echo
 echo "$passed passed, $failed failed"

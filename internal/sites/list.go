@@ -5,13 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
-	"github.com/jnariai/lazydomain/internal/laravel"
-	"github.com/jnariai/lazydomain/internal/platform"
-	"github.com/jnariai/lazydomain/internal/reconcile"
-	"github.com/jnariai/lazydomain/internal/state"
+	"github.com/jnariai/lazysail/internal/laravel"
+	"github.com/jnariai/lazysail/internal/platform"
+	"github.com/jnariai/lazysail/internal/reconcile"
+	"github.com/jnariai/lazysail/internal/sail"
+	"github.com/jnariai/lazysail/internal/state"
 )
 
 type Kind int
@@ -36,6 +38,25 @@ type Entry struct {
 	Plan    *AddPlan
 	PlanErr error
 	Reason  string
+
+	// Sail projects only.
+	Run           *sail.Run // nil when no containers exist
+	Compose       *sail.Compose
+	Dev           bool     // background npm run dev is alive
+	RestartNeeded []string // port variables the running containers don't publish yet
+}
+
+func (e Entry) Sail() bool { return e.Project != nil && e.Project.Sail }
+
+// AppContainer is the running app container's ID, or "".
+func (e Entry) AppContainer() string {
+	if e.Project == nil {
+		return ""
+	}
+	if s, ok := e.Run.Service(sail.AppService(e.Project.Env)); ok && s.Running() {
+		return s.ContainerID
+	}
+	return ""
 }
 
 func (e Entry) Domain() string {
@@ -66,11 +87,12 @@ func (e Entry) StatusText() string {
 }
 
 type Snapshot struct {
-	Root     string
-	Entries  []Entry
-	ProxyErr error
-	ScanErr  error
-	State    *state.State
+	Root      string
+	Entries   []Entry
+	ProxyErr  error
+	ScanErr   error
+	DockerErr error // docker ps failed: run states are unknown
+	State     *state.State
 }
 
 func Collect(ctx context.Context, plat platform.Info, st *state.State) Snapshot {
@@ -109,6 +131,37 @@ func Collect(ctx context.Context, plat platform.Info, st *state.State) Snapshot 
 		}
 		snap.Entries = append(snap.Entries, e)
 	}
+	snap.observeSail(ctx)
 	sort.SliceStable(snap.Entries, func(i, j int) bool { return snap.Entries[i].Name < snap.Entries[j].Name })
 	return snap
+}
+
+// observeSail adds run state to Sail entries with one `docker ps`, and checks
+// the dev process only for projects whose app container runs.
+func (snap *Snapshot) observeSail(ctx context.Context) {
+	var runs map[string]*sail.Run
+	haveSail := false
+	for _, e := range snap.Entries {
+		haveSail = haveSail || e.Sail()
+	}
+	if !haveSail {
+		return
+	}
+	runs, snap.DockerErr = sail.Observe(ctx)
+	for i := range snap.Entries {
+		e := &snap.Entries[i]
+		if !e.Sail() {
+			continue
+		}
+		if c, err := sail.ParseCompose(e.Project.ComposeFile); err == nil {
+			e.Compose = &c
+		}
+		e.Run = runs[filepath.Clean(e.Dir)]
+		if id := e.AppContainer(); id != "" {
+			e.Dev = sail.DevRunning(ctx, e.Dir, id)
+		}
+		if e.Compose != nil && e.Site != nil && len(e.Site.Ports) > 0 {
+			e.RestartNeeded = e.Run.RestartNeeded(*e.Compose, e.Site.Ports)
+		}
+	}
 }

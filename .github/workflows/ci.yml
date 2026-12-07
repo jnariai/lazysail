@@ -25,7 +25,7 @@ jobs:
       - run: go test ./...
 
       - name: shellcheck
-        run: shellcheck install.sh tests/install_test.sh
+        run: shellcheck install.sh tests/install_test.sh scripts/install-dev.sh
 
       - name: install.sh tests (sh)
         run: tests/install_test.sh
